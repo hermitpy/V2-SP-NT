@@ -1,7 +1,7 @@
 {
   "name": "V2-SP-NT",
   "version": "1.0.0",
-  "description": "Automated speed test for V2Ray configs using Node.js and Xray",
+  "description": "",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
