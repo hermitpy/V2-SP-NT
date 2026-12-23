@@ -17,18 +17,12 @@ const CONFIG = {
   concurrency: 1,
   outputFile: "./result.txt",
   xrayPath: process.env.XRAY_PATH || "./xray/xray.exe",
-  // testFileUrls: [
-  //   "http://ipv4.download.thinkbroadband.com/10MB.zip",
-  //   "http://speedtest.tele2.net/10MB.zip",
-  //   "http://speedtest.tele2.net/5MB.zip",
-  //   "https://proof.ovh.net/files/10Mb.dat",
-  // ],
   testFileUrls: [
-  "https://speed.cloudflare.com/__down?bytes=10000000",
-  "https://proof.ovh.net/files/10Mb.dat",
-  "http://speedtest.tele2.net/10MB.zip",
-  "http://ipv4.download.thinkbroadband.com/10MB.zip",
-],
+    "https://speed.cloudflare.com/__down?bytes=10000000",
+    "https://proof.ovh.net/files/10Mb.dat",
+    "http://speedtest.tele2.net/10MB.zip",
+    "http://ipv4.download.thinkbroadband.com/10MB.zip",
+  ],
 };
 
 // ============================================================
@@ -71,6 +65,15 @@ function extractFlagFromName(name) {
 //  بخش ۳: پارس کردن لینک‌ها (با پشتیبانی کامل از ss)
 // ============================================================
 
+function addTransport(stream, path, host, serviceName) {
+  if (stream.network === "ws") {
+    stream.wsSettings = { path: path || "/", host: host || "" };
+  } else if (stream.network === "grpc") {
+    stream.grpcSettings = { serviceName: serviceName || "" };
+  }
+  return stream;
+}
+
 function parseLinkToXrayConfig(link, socksPort) {
   // -------- vmess:// --------
   if (link.startsWith("vmess://")) {
@@ -89,27 +92,24 @@ function parseLinkToXrayConfig(link, socksPort) {
         {
           protocol: "vmess",
           settings: {
-            vnext: [
-              {
-                address: parsed.add,
-                port: parseInt(parsed.port),
-                users: [
-                  {
-                    id: parsed.id,
-                    encryption: parsed.scy || "auto",
-                    flow: parsed.fp || "",
-                    level: 0,
-                  },
-                ],
-              },
-            ],
+            address: parsed.add,
+            port: parseInt(parsed.port),
+            id: parsed.id,
+            security: parsed.scy || "auto",
           },
-          streamSettings: {
-            network: parsed.net || "tcp",
-            security: parsed.tls || "",
-            tlsSettings: parsed.tls ? { serverName: parsed.sni || "" } : null,
-            realitySettings: null,
-          },
+          streamSettings: addTransport(
+            {
+              network: parsed.net || "tcp",
+              security: parsed.tls || "",
+              tlsSettings: parsed.tls
+                ? { serverName: parsed.sni || parsed.host || parsed.add }
+                : null,
+              realitySettings: null,
+            },
+            parsed.path,
+            parsed.host,
+            parsed.path,
+          ),
         },
       ],
     };
@@ -159,16 +159,13 @@ function parseLinkToXrayConfig(link, socksPort) {
       outbounds: [
         {
           protocol: "vless",
-          settings: {
-            vnext: [
-              {
-                address: host,
-                port: parseInt(port),
-                users: [{ id, encryption, flow, level: 0 }],
-              },
-            ],
-          },
-          streamSettings,
+          settings: { address: host, port: parseInt(port), id, encryption, flow },
+          streamSettings: addTransport(
+            streamSettings,
+            params.get("path"),
+            params.get("host") || sni,
+            params.get("serviceName"),
+          ),
         },
       ],
     };
@@ -195,17 +192,18 @@ function parseLinkToXrayConfig(link, socksPort) {
       outbounds: [
         {
           protocol: "trojan",
-          settings: {
-            servers: [
-              { address: host, port: parseInt(port), password, level: 0 },
-            ],
-          },
-          streamSettings: {
-            network: "tcp",
-            security,
-            tlsSettings: { serverName: sni },
-            realitySettings: null,
-          },
+          settings: { address: host, port: parseInt(port), password },
+          streamSettings: addTransport(
+            {
+              network: params.get("type") || "tcp",
+              security,
+              tlsSettings: { serverName: sni },
+              realitySettings: null,
+            },
+            params.get("path"),
+            params.get("host") || sni,
+            params.get("serviceName"),
+          ),
         },
       ],
     };
@@ -291,15 +289,10 @@ function parseLinkToXrayConfig(link, socksPort) {
         {
           protocol: "shadowsocks",
           settings: {
-            servers: [
-              {
-                address: host,
-                port: parseInt(port),
-                method,
-                password,
-                level: 0,
-              },
-            ],
+            address: host,
+            port: parseInt(port),
+            method,
+            password,
           },
         },
       ],
@@ -373,6 +366,15 @@ async function testSpeed(link, xrayPath, timeoutMs, testUrls) {
       error = err.message;
     });
 
+    // اگر Xray بسته شد، منتظر دانلود نمان
+    xrayProc.on("exit", (code) => {
+      if (isResolved) return;
+      isResolved = true;
+      clearTimeout(timeoutHandle);
+      usedPorts.delete(socksPort);
+      resolve({ link, speed: 0, error: `Xray exited (${code})`, log: xrayLog });
+    });
+
     const timeoutHandle = setTimeout(() => {
       if (!isResolved) {
         isResolved = true;
@@ -388,7 +390,7 @@ async function testSpeed(link, xrayPath, timeoutMs, testUrls) {
 
       try {
         const proxyAgent = new SocksProxyAgent(
-          `socks5://127.0.0.1:${socksPort}`,
+          `socks5h://127.0.0.1:${socksPort}`,
         );
         let success = false;
 
@@ -404,6 +406,7 @@ async function testSpeed(link, xrayPath, timeoutMs, testUrls) {
               url: testUrl,
               httpAgent: proxyAgent,
               httpsAgent: proxyAgent,
+              proxy: false,
               timeout: timeoutMs,
               responseType: "stream",
             });
