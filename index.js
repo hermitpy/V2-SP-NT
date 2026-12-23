@@ -17,12 +17,18 @@ const CONFIG = {
   concurrency: 1,
   outputFile: "./result.txt",
   xrayPath: process.env.XRAY_PATH || "./xray/xray.exe",
+  // testFileUrls: [
+  //   "http://ipv4.download.thinkbroadband.com/10MB.zip",
+  //   "http://speedtest.tele2.net/10MB.zip",
+  //   "http://speedtest.tele2.net/5MB.zip",
+  //   "https://proof.ovh.net/files/10Mb.dat",
+  // ],
   testFileUrls: [
-    "http://ipv4.download.thinkbroadband.com/10MB.zip",
-    "http://speedtest.tele2.net/10MB.zip",
-    "http://speedtest.tele2.net/5MB.zip",
-    "https://proof.ovh.net/files/10Mb.dat",
-  ],
+  "https://speed.cloudflare.com/__down?bytes=10000000",
+  "https://proof.ovh.net/files/10Mb.dat",
+  "http://speedtest.tele2.net/10MB.zip",
+  "http://ipv4.download.thinkbroadband.com/10MB.zip",
+],
 };
 
 // ============================================================
